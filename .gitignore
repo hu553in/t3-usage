@@ -1,0 +1,7 @@
+/target/
+/T3Usage.app/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml

@@ -1,0 +1,72 @@
+[package]
+name = "t3-usage"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dispatch2 = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+jiff = "1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "objc2-quartz-core",
+  "NSApplication",
+  "NSAttributedString",
+  "NSButton",
+  "NSCell",
+  "NSColor",
+  "NSControl",
+  "NSEvent",
+  "NSFont",
+  "NSFontDescriptor",
+  "NSImage",
+  "NSLayoutManager",
+  "NSPopover",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSScreen",
+  "NSScrollView",
+  "NSStatusBar",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSStringDrawing",
+  "NSText",
+  "NSTextContainer",
+  "NSTextField",
+  "NSTextStorage",
+  "NSTextView",
+  "NSTrackingArea",
+  "NSView",
+  "NSViewController",
+  "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSAttributedString",
+  "NSDictionary",
+  "NSGeometry",
+  "NSNotification",
+  "NSRunLoop",
+  "NSString",
+  "NSTimer",
+  "NSValue",
+] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+  "std",
+  "objc2-core-foundation",
+  "CAAnimation",
+  "CALayer",
+  "CAMediaTiming",
+  "CATransform3D",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.30"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["net"] }

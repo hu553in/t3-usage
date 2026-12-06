@@ -1,7 +1,8 @@
 # T3Usage
 
-T3Usage is a macOS menu bar app that shows live usage limits from your local T3 Code server. Click
-the menu bar icon to open the limits popover, where you can refresh limits or quit the app.
+T3Usage is a macOS menu bar app that shows live usage limits from your local
+[T3 Code](https://t3.codes) server. Click the menu bar icon to open the limits popover, where you
+can refresh limits or quit the app.
 
 ## Install
 

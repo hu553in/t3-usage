@@ -18,6 +18,7 @@ use objc2_quartz_core::{
     CAKeyframeAnimation, CAMediaTiming, CATransform3D, NSValueCATransform3DAdditions,
     kCAAnimationLinear,
 };
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
 use usage::{UsageState, UsageView};
 
 const MIN_WIDTH: f64 = 260.0;
@@ -36,9 +37,12 @@ const COL_GAP: f64 = 14.0;
 const ICON_BUTTON_SIZE: f64 = 22.0;
 const ICON_BUTTON_GAP: f64 = 2.0;
 const STATUS_BUTTON_GAP: f64 = 6.0;
+const DIALOG_BUTTON_MIN_WIDTH: f64 = 56.0;
+const SETTINGS_SPACING: f64 = 8.0;
 // `arrow.clockwise` sits lower and has a smaller ring at equal point sizes because its top arrow
-// barb counts toward glyph height. At 14pt (+1pt Y) its ring matches 12pt `power` in size and y.
+// barb counts toward glyph height. At 14pt (+1pt Y) its ring matches 12pt `gearshape` and `power`.
 const REFRESH_ICON_SIZE: f64 = 14.0;
+const SETTINGS_ICON_SIZE: f64 = 12.0;
 const QUIT_ICON_SIZE: f64 = 12.0;
 const REFRESH_Y_OFFSET: f64 = 1.0;
 // Geometric center of the circular arc in 14pt `arrow.clockwise` inside a 22x22 borderless button
@@ -72,6 +76,7 @@ impl FlippedView {
 
 struct IconButtonState {
     hovered: Cell<bool>,
+    active: Cell<bool>,
     spinning: Cell<bool>,
     destructive: bool,
 }
@@ -107,6 +112,7 @@ impl IconButton {
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(IconButtonState {
             hovered: Cell::new(false),
+            active: Cell::new(false),
             spinning: Cell::new(false),
             destructive,
         });
@@ -117,6 +123,7 @@ impl IconButton {
         button.setBordered(false);
         button.setImagePosition(NSCellImagePosition::ImageOnly);
         button.setToolTip(Some(label));
+        button.setAccessibilityLabel(Some(label));
         if let Some(icon) = symbol_icon(symbol, label, point_size) {
             button.setImage(Some(&icon));
         }
@@ -140,7 +147,9 @@ impl IconButton {
 
     fn update_tint(&self) {
         let state = self.ivars();
-        let active = state.hovered.get() && self.isEnabled() && !state.spinning.get();
+        let active = (state.hovered.get() || state.active.get())
+            && self.isEnabled()
+            && !state.spinning.get();
         let color = if state.destructive {
             NSColor::systemRedColor()
         } else if active {
@@ -154,6 +163,14 @@ impl IconButton {
         } else {
             1.0
         });
+    }
+
+    fn set_active(&self, active: bool, label: &NSString) {
+        if self.ivars().active.replace(active) != active {
+            self.setToolTip(Some(label));
+            self.setAccessibilityLabel(Some(label));
+            self.update_tint();
+        }
     }
 
     fn reset_hover(&self) {
@@ -217,8 +234,14 @@ struct PopoverUi {
     document_view: Retained<FlippedView>,
     error_scroll: Retained<NSScrollView>,
     error_label: Retained<NSTextField>,
+    settings_view: Retained<NSView>,
+    launch_at_login_checkbox: Retained<NSButton>,
+    settings_error_label: Retained<NSTextField>,
+    settings_cancel_button: Retained<NSButton>,
+    settings_save_button: Retained<NSButton>,
     status_label: Retained<NSTextField>,
     refresh_button: Retained<IconButton>,
+    settings_button: Retained<IconButton>,
     quit_button: Retained<IconButton>,
 }
 
@@ -233,6 +256,11 @@ struct CachedLayout {
     content_height: f64,
 }
 
+struct SettingsState {
+    initial_launch_at_login: bool,
+    error: Option<String>,
+}
+
 struct App {
     status: OnceCell<Retained<NSStatusItem>>,
     popover_ui: OnceCell<PopoverUi>,
@@ -241,6 +269,7 @@ struct App {
     last_layout: RefCell<Option<CachedLayout>>,
     last_error: RefCell<Option<String>>,
     connection: Cell<ConnectionUiState>,
+    settings: RefCell<Option<SettingsState>>,
 }
 
 define_class!(
@@ -324,20 +353,23 @@ define_class!(
         #[unsafe(method(statusClicked:))]
         fn status_clicked(&self, _: &NSStatusBarButton) {
             let mtm = self.mtm();
-            let Some(status) = self.ivars().status.get() else {
+            let state = self.ivars();
+            let Some(status) = state.status.get() else {
                 return;
             };
             let Some(button) = status.button(mtm) else {
                 return;
             };
-            let Some(ui) = self.ivars().popover_ui.get() else {
+            let Some(ui) = state.popover_ui.get() else {
                 return;
             };
 
             if ui.popover.isShown() {
                 unsafe { ui.popover.performClose(None) };
             } else {
+                *state.settings.borrow_mut() = None;
                 ui.refresh_button.reset_hover();
+                ui.settings_button.reset_hover();
                 ui.quit_button.reset_hover();
                 self.render();
                 // Activating ensures NSPopoverBehavior::Transient dismisses on outside clicks.
@@ -348,7 +380,7 @@ define_class!(
                     &button,
                     NSRectEdge::MinY,
                 );
-                if self.ivars().connection.get().refreshing {
+                if state.connection.get().refreshing {
                     ui.refresh_button.sync_spin();
                 }
             }
@@ -366,6 +398,74 @@ define_class!(
             self.render();
         }
 
+        #[unsafe(method(settingsClicked:))]
+        fn settings_clicked(&self, _: &NSButton) {
+            let state = self.ivars();
+            let open = state.settings.borrow().is_none();
+            if open {
+                let enabled = launch_at_login_enabled();
+                if let Some(ui) = state.popover_ui.get() {
+                    ui.launch_at_login_checkbox.setState(isize::from(enabled));
+                }
+                *state.settings.borrow_mut() = Some(SettingsState {
+                    initial_launch_at_login: enabled,
+                    error: None,
+                });
+            } else {
+                *state.settings.borrow_mut() = None;
+            }
+            self.render();
+        }
+
+        #[unsafe(method(settingsCancelClicked:))]
+        fn settings_cancel_clicked(&self, _: &NSButton) {
+            *self.ivars().settings.borrow_mut() = None;
+            self.render();
+        }
+
+        #[unsafe(method(settingsCheckboxChanged:))]
+        fn settings_checkbox_changed(&self, _: &NSButton) {
+            let cleared = self
+                .ivars()
+                .settings
+                .borrow_mut()
+                .as_mut()
+                .is_some_and(|settings| settings.error.take().is_some());
+            if cleared {
+                self.render();
+            }
+        }
+
+        #[unsafe(method(settingsSaveClicked:))]
+        fn settings_save_clicked(&self, _: &NSButton) {
+            let state = self.ivars();
+            let Some(ui) = state.popover_ui.get() else {
+                return;
+            };
+            let Some(initial) = state
+                .settings
+                .borrow()
+                .as_ref()
+                .map(|settings| settings.initial_launch_at_login)
+            else {
+                return;
+            };
+            let desired = ui.launch_at_login_checkbox.state() != 0;
+            if desired == initial {
+                *state.settings.borrow_mut() = None;
+            } else {
+                match set_launch_at_login(desired) {
+                    Ok(()) => *state.settings.borrow_mut() = None,
+                    Err(err) => {
+                        if let Some(settings) = state.settings.borrow_mut().as_mut() {
+                            settings.error = Some(err);
+                        }
+                    }
+                }
+            }
+            self.render();
+        }
+
         #[unsafe(method(clockTick:))]
         fn clock_tick(&self, _: &NSTimer) {
             if self
@@ -379,6 +479,68 @@ define_class!(
         }
     }
 );
+
+fn launch_at_login_enabled() -> bool {
+    unsafe { SMAppService::mainAppService().status() == SMAppServiceStatus::Enabled }
+}
+
+fn apply_launch_at_login(
+    enabled: bool,
+    mut status: impl FnMut() -> SMAppServiceStatus,
+    register: impl FnOnce() -> Result<(), String>,
+    unregister: impl FnOnce() -> Result<(), String>,
+    open_settings: impl FnOnce(),
+) -> Result<(), String> {
+    let mut current = status();
+    if enabled {
+        let result = if matches!(
+            current,
+            SMAppServiceStatus::Enabled | SMAppServiceStatus::RequiresApproval
+        ) {
+            Ok(())
+        } else {
+            let res = register();
+            current = status();
+            res
+        };
+        match current {
+            SMAppServiceStatus::Enabled => Ok(()),
+            SMAppServiceStatus::RequiresApproval => {
+                open_settings();
+                Ok(())
+            }
+            _ => result,
+        }
+    } else {
+        if current == SMAppServiceStatus::NotRegistered {
+            return Ok(());
+        }
+        unregister().or_else(|err| {
+            if status() == SMAppServiceStatus::NotRegistered {
+                Ok(())
+            } else {
+                Err(err)
+            }
+        })
+    }
+}
+
+fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+    let service = unsafe { SMAppService::mainAppService() };
+    apply_launch_at_login(
+        enabled,
+        || unsafe { service.status() },
+        || {
+            unsafe { service.registerAndReturnError() }
+                .map_err(|err| err.localizedDescription().to_string())
+        },
+        || {
+            unsafe { service.unregisterAndReturnError() }
+                .map_err(|err| err.localizedDescription().to_string())
+        },
+        || unsafe { SMAppService::openSystemSettingsLoginItems() },
+    )
+}
 
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
@@ -679,6 +841,7 @@ impl Delegate {
             last_layout: RefCell::default(),
             last_error: RefCell::default(),
             connection: Cell::new(ConnectionUiState::default()),
+            settings: RefCell::default(),
         });
         unsafe { msg_send![super(this), init] }
     }
@@ -714,6 +877,19 @@ impl Delegate {
         }
         root.addSubview(&refresh_button);
 
+        let settings_button = IconButton::new(
+            mtm,
+            ns_string!("gearshape"),
+            ns_string!("Settings"),
+            SETTINGS_ICON_SIZE,
+            false,
+        );
+        unsafe {
+            settings_button.setTarget(Some(self));
+            settings_button.setAction(Some(sel!(settingsClicked:)));
+        }
+        root.addSubview(&settings_button);
+
         let quit_button = IconButton::new(
             mtm,
             ns_string!("power"),
@@ -735,15 +911,67 @@ impl Delegate {
         scroll_view.setDocumentView(Some(&document_view));
         root.addSubview(&scroll_view);
 
+        let make_error_label = || {
+            let label = NSTextField::wrappingLabelWithString(ns_string!(""), mtm);
+            label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
+            label.setTextColor(Some(&NSColor::systemRedColor()));
+            label.setSelectable(true);
+            label
+        };
+
         let error_scroll =
             make_scroll_view(mtm, rect(PAD, PAD, MIN_WIDTH - PAD - SCROLL_RIGHT_PAD, 0.0));
         error_scroll.setHidden(true);
-        let error_label = NSTextField::wrappingLabelWithString(ns_string!(""), mtm);
-        error_label.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-        error_label.setTextColor(Some(&NSColor::systemRedColor()));
-        error_label.setSelectable(true);
+        let error_label = make_error_label();
         error_scroll.setDocumentView(Some(&error_label));
         root.addSubview(&error_scroll);
+
+        let settings_view = NSView::initWithFrame(NSView::alloc(mtm), NSRect::ZERO);
+        settings_view.setHidden(true);
+        let launch_at_login_checkbox = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                ns_string!("Launch at Login"),
+                Some(self),
+                Some(sel!(settingsCheckboxChanged:)),
+                mtm,
+            )
+        };
+        launch_at_login_checkbox.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
+            NSFontWeightRegular
+        })));
+        settings_view.addSubview(&launch_at_login_checkbox);
+
+        let settings_error_label = make_error_label();
+        settings_error_label.setHidden(true);
+        settings_view.addSubview(&settings_error_label);
+
+        let settings_cancel_button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                ns_string!("Cancel"),
+                Some(self),
+                Some(sel!(settingsCancelClicked:)),
+                mtm,
+            )
+        };
+        settings_cancel_button.setControlSize(NSControlSize::Small);
+        settings_cancel_button.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+        settings_cancel_button.setKeyEquivalent(ns_string!("\u{1b}"));
+        settings_view.addSubview(&settings_cancel_button);
+
+        let settings_save_button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                ns_string!("Save"),
+                Some(self),
+                Some(sel!(settingsSaveClicked:)),
+                mtm,
+            )
+        };
+        settings_save_button.setControlSize(NSControlSize::Small);
+        settings_save_button.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+        settings_save_button.setKeyEquivalent(ns_string!("\r"));
+        settings_view.addSubview(&settings_save_button);
+
+        root.addSubview(&settings_view);
 
         let controller = NSViewController::new(mtm);
         controller.setView(&root);
@@ -759,8 +987,14 @@ impl Delegate {
             document_view,
             error_scroll,
             error_label,
+            settings_view,
+            launch_at_login_checkbox,
+            settings_error_label,
+            settings_cancel_button,
+            settings_save_button,
             status_label,
             refresh_button,
+            settings_button,
             quit_button,
         }
     }
@@ -808,6 +1042,129 @@ impl Delegate {
         let state = self.ivars();
         let max_h = max_size.height;
         let header_h = TOP_PAD + ICON_BUTTON_SIZE + TOP_GAP;
+
+        let conn = state.connection.get();
+        let status_text = NSString::from_str(conn.status.label());
+        if ui.status_label.stringValue() != status_text {
+            ui.status_label.setStringValue(&status_text);
+        }
+        ui.refresh_button
+            .set_refreshing(state.client.borrow().is_some(), conn.refreshing);
+        let open_settings = state
+            .settings
+            .borrow()
+            .as_ref()
+            .map(|settings| settings.error.clone());
+        let showing_settings = open_settings.is_some();
+        ui.settings_button.set_active(
+            showing_settings,
+            if showing_settings {
+                ns_string!("Close Settings")
+            } else {
+                ns_string!("Settings")
+            },
+        );
+
+        let layout_header = |popover_w: f64, total_h: f64| {
+            let quit_x = popover_w - RIGHT_PAD - ICON_BUTTON_SIZE;
+            let settings_x = quit_x - ICON_BUTTON_GAP - ICON_BUTTON_SIZE;
+            let refresh_x = settings_x - ICON_BUTTON_GAP - ICON_BUTTON_SIZE;
+            let btn_y = total_h - TOP_PAD - ICON_BUTTON_SIZE;
+            let status_w = (refresh_x - STATUS_BUTTON_GAP - PAD).max(0.0);
+            let status_h = measure_size(&ui.status_label, status_w)
+                .height
+                .min(ICON_BUTTON_SIZE);
+            let status_y = btn_y + (ICON_BUTTON_SIZE - status_h) / 2.0;
+
+            ui.popover.setContentSize(NSSize::new(popover_w, total_h));
+            ui.status_label
+                .setFrame(rect(PAD, status_y, status_w, status_h));
+            ui.refresh_button.setFrame(rect(
+                refresh_x,
+                btn_y + REFRESH_Y_OFFSET,
+                ICON_BUTTON_SIZE,
+                ICON_BUTTON_SIZE,
+            ));
+            ui.settings_button.setFrame(rect(
+                settings_x,
+                btn_y,
+                ICON_BUTTON_SIZE,
+                ICON_BUTTON_SIZE,
+            ));
+            ui.quit_button
+                .setFrame(rect(quit_x, btn_y, ICON_BUTTON_SIZE, ICON_BUTTON_SIZE));
+        };
+
+        if let Some(settings_err) = open_settings {
+            ui.scroll_view.setHidden(true);
+            ui.error_scroll.setHidden(true);
+            ui.settings_view.setHidden(false);
+
+            let popover_w = state
+                .last_layout
+                .borrow()
+                .as_ref()
+                .map_or(MIN_WIDTH, |cached| cached.popover_width)
+                .max(MIN_WIDTH)
+                .min(max_size.width);
+            let inner_w = (popover_w - 2.0 * PAD).max(0.0);
+            let save_size = ui
+                .settings_save_button
+                .sizeThatFits(NSSize::new(inner_w, 100.0));
+            let cancel_size = ui
+                .settings_cancel_button
+                .sizeThatFits(NSSize::new(inner_w, 100.0));
+            let btn_h = save_size.height.max(cancel_size.height).ceil();
+            let save_w = save_size.width.ceil().max(DIALOG_BUTTON_MIN_WIDTH);
+            let cancel_w = cancel_size.width.ceil().max(DIALOG_BUTTON_MIN_WIDTH);
+            let save_x = popover_w - PAD - save_w;
+            let cancel_x = save_x - SETTINGS_SPACING - cancel_w;
+
+            let checkbox_size = ui
+                .launch_at_login_checkbox
+                .sizeThatFits(NSSize::new(inner_w, 100.0));
+            let checkbox_w = checkbox_size.width.ceil().min(inner_w);
+            let checkbox_h = checkbox_size.height.ceil();
+
+            let mut y = PAD + btn_h;
+            if let Some(err) = &settings_err {
+                let err_str = NSString::from_str(err);
+                if ui.settings_error_label.stringValue() != err_str {
+                    ui.settings_error_label.setStringValue(&err_str);
+                }
+                ui.settings_error_label.setHidden(false);
+                let max_err_h =
+                    (max_h - header_h - y - 2.0 * SETTINGS_SPACING - checkbox_h - GAP).max(0.0);
+                let err_h = measure_size(&ui.settings_error_label, inner_w)
+                    .height
+                    .min(max_err_h);
+                y += SETTINGS_SPACING;
+                ui.settings_error_label
+                    .setFrame(rect(PAD, y, inner_w, err_h));
+                y += err_h + SETTINGS_SPACING;
+            } else {
+                ui.settings_error_label.setHidden(true);
+                y += PAD;
+            }
+
+            ui.launch_at_login_checkbox
+                .setFrame(rect(PAD, y, checkbox_w, checkbox_h));
+            let body_h = y + checkbox_h + GAP;
+            let total_h = (header_h + body_h).clamp(MIN_HEIGHT, max_h);
+
+            layout_header(popover_w, total_h);
+            ui.settings_view
+                .setFrame(rect(0.0, 0.0, popover_w, (total_h - header_h).max(0.0)));
+            ui.settings_cancel_button
+                .setFrame(rect(cancel_x, PAD, cancel_w, btn_h));
+            ui.settings_save_button
+                .setFrame(rect(save_x, PAD, save_w, btn_h));
+            return;
+        }
+
+        ui.settings_view.setHidden(true);
+        ui.scroll_view.setHidden(false);
+
         let max_error_h = (max_h - header_h - MIN_CONTENT_HEIGHT - PAD - GAP).clamp(0.0, 120.0);
 
         let is_legacy = ui.scroll_view.scrollerStyle() == NSScrollerStyle::Legacy;
@@ -826,13 +1183,15 @@ impl Delegate {
         let mut error_changed = false;
         if let Some(err) = &error_text {
             let err_str = NSString::from_str(err);
-            if ui.error_scroll.isHidden() || ui.error_label.stringValue() != err_str {
+            if ui.error_label.stringValue() != err_str {
                 ui.error_label.setStringValue(&err_str);
                 error_changed = true;
             }
             ui.error_scroll.setHidden(false);
-        } else if !ui.error_scroll.isHidden() {
-            ui.error_label.setStringValue(ns_string!(""));
+        } else {
+            if !ui.error_label.stringValue().isEqualToString(ns_string!("")) {
+                ui.error_label.setStringValue(ns_string!(""));
+            }
             ui.error_scroll.setHidden(true);
         }
 
@@ -913,38 +1272,11 @@ impl Delegate {
         };
 
         let (err_doc_w, err_full_h, error_box_h) = measure_error(popover_w);
-        let conn = state.connection.get();
-        let status_text = NSString::from_str(conn.status.label());
-        if ui.status_label.stringValue() != status_text {
-            ui.status_label.setStringValue(&status_text);
-        }
-        ui.refresh_button
-            .set_refreshing(state.client.borrow().is_some(), conn.refreshing);
-
         let (scroll_bottom, total_h, scroll_h) = vertical_layout(content_h, error_box_h);
         let scroll_w = (popover_w - PAD - SCROLL_RIGHT_PAD).max(0.0);
         let doc_w = (popover_w - PAD - right_pad).max(0.0);
 
-        let quit_x = popover_w - RIGHT_PAD - ICON_BUTTON_SIZE;
-        let refresh_x = quit_x - ICON_BUTTON_GAP - ICON_BUTTON_SIZE;
-        let btn_y = total_h - TOP_PAD - ICON_BUTTON_SIZE;
-        let status_w = (refresh_x - STATUS_BUTTON_GAP - PAD).max(0.0);
-        let status_h = measure_size(&ui.status_label, status_w)
-            .height
-            .min(ICON_BUTTON_SIZE);
-        let status_y = btn_y + (ICON_BUTTON_SIZE - status_h) / 2.0;
-
-        ui.popover.setContentSize(NSSize::new(popover_w, total_h));
-        ui.status_label
-            .setFrame(rect(PAD, status_y, status_w, status_h));
-        ui.refresh_button.setFrame(rect(
-            refresh_x,
-            btn_y + REFRESH_Y_OFFSET,
-            ICON_BUTTON_SIZE,
-            ICON_BUTTON_SIZE,
-        ));
-        ui.quit_button
-            .setFrame(rect(quit_x, btn_y, ICON_BUTTON_SIZE, ICON_BUTTON_SIZE));
+        layout_header(popover_w, total_h);
         if error_text.is_some() {
             ui.error_scroll
                 .setFrame(rect(PAD, PAD, scroll_w, error_box_h));
@@ -1270,3 +1602,7 @@ pub fn render_demo_screenshots(
         &out_dir.join("menubar.png"),
     )
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/lib.rs"]
+mod tests;

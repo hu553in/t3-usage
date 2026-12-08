@@ -2,7 +2,7 @@
 
 T3Usage is a macOS menu bar app that shows live usage limits from your local
 [T3 Code](https://t3.codes) server. Click the menu bar icon to open the limits popover, where you
-can refresh limits or quit the app.
+can refresh limits, toggle **Launch at Login** in settings (off by default), or quit the app.
 
 <p align="center">
   <a href="assets/screenshots/popover.svg"><img src="assets/screenshots/popover.svg" alt="T3Usage macOS menu bar popover showing sample usage limits for Codex, Antigravity, and Claude" width="579"></a>
@@ -18,7 +18,8 @@ brew install --cask hu553in/tap/t3-usage
 
 Or download `T3Usage-macos-arm64.zip` from a
 [release](https://github.com/hu553in/t3-usage/releases), or build from source on macOS 13 or later
-with the Xcode Command Line Tools and [stable Rust](https://www.rust-lang.org/tools/install):
+with the Xcode Command Line Tools, [stable Rust](https://www.rust-lang.org/tools/install), and
+[cargo-about](https://github.com/EmbarkStudios/cargo-about):
 
 ```sh
 git clone https://github.com/hu553in/t3-usage.git
@@ -52,7 +53,7 @@ With Bun and Homebrew installed, run the following to set up the checks and Git 
 
 ```sh
 rustup component add rustfmt clippy
-brew install cargo-audit shfmt
+brew install cargo-audit cargo-about shfmt
 bunx lefthook install
 make check
 ```
@@ -71,3 +72,8 @@ Use `make release-minor` or `make release-major` for a larger bump. Pushing the 
 publish the release ZIP and open a cask update PR in
 [`hu553in/homebrew-tap`](https://github.com/hu553in/homebrew-tap) (requires the `HOMEBREW_TAP_TOKEN`
 Actions secret with **Contents** and **Pull requests** read/write access on that repo).
+
+## License
+
+[MIT](LICENSE). Packaged apps include `LICENSE` and `THIRD_PARTY_LICENSES.txt` in
+`Contents/Resources`.

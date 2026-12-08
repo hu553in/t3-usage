@@ -3,6 +3,19 @@ name = "t3-usage"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+screenshot = [
+  "objc2-app-kit/NSAppearance",
+  "objc2-app-kit/NSBitmapImageRep",
+  "objc2-app-kit/NSGraphics",
+  "objc2-app-kit/NSImageRep",
+  "objc2-foundation/NSData",
+]
+
+[[example]]
+name = "screenshot"
+required-features = ["screenshot"]
+
 [dependencies]
 dispatch2 = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
@@ -14,6 +27,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "objc2-quartz-core",
   "NSApplication",
   "NSAttributedString",
+  "NSBox",
   "NSButton",
   "NSCell",
   "NSColor",
@@ -22,21 +36,17 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSFont",
   "NSFontDescriptor",
   "NSImage",
-  "NSLayoutManager",
   "NSPopover",
   "NSResponder",
   "NSRunningApplication",
   "NSScreen",
   "NSScrollView",
+  "NSScroller",
   "NSStatusBar",
   "NSStatusBarButton",
   "NSStatusItem",
-  "NSStringDrawing",
   "NSText",
-  "NSTextContainer",
   "NSTextField",
-  "NSTextStorage",
-  "NSTextView",
   "NSTrackingArea",
   "NSView",
   "NSViewController",
@@ -63,7 +73,7 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
   "CATransform3D",
 ] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "sync", "time"] }
 tokio-tungstenite = "0.30"
 

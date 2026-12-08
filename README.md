@@ -4,6 +4,10 @@ T3Usage is a macOS menu bar app that shows live usage limits from your local
 [T3 Code](https://t3.codes) server. Click the menu bar icon to open the limits popover, where you
 can refresh limits or quit the app.
 
+<p align="center">
+  <a href="assets/screenshots/popover.svg"><img src="assets/screenshots/popover.svg" alt="T3Usage macOS menu bar popover showing sample usage limits for Codex, Antigravity, and Claude" width="579"></a>
+</p>
+
 ## Install
 
 On macOS 13 or later, install the Xcode Command Line Tools and

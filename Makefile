@@ -8,6 +8,7 @@ lint:
 	bun fmt --check
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
+	cargo clippy --locked --all-targets --all-features -- -D warnings
 	plutil -lint -s Info.plist
 	shfmt -d build.sh
 	$(SHELLCHECK) build.sh
@@ -44,3 +45,7 @@ check-fix: lint-fix
 .PHONY: build
 build:
 	./build.sh
+
+.PHONY: screenshots
+screenshots:
+	bun scripts/screenshots.ts

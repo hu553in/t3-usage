@@ -10,8 +10,15 @@ can refresh limits or quit the app.
 
 ## Install
 
-On macOS 13 or later, install the Xcode Command Line Tools and
-[stable Rust](https://www.rust-lang.org/tools/install). Then download and build T3Usage:
+Install on Apple Silicon (macOS 13 or later) with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask hu553in/tap/t3-usage
+```
+
+Or download `T3Usage-macos-arm64.zip` from a
+[release](https://github.com/hu553in/t3-usage/releases), or build from source on macOS 13 or later
+with the Xcode Command Line Tools and [stable Rust](https://www.rust-lang.org/tools/install):
 
 ```sh
 git clone https://github.com/hu553in/t3-usage.git
@@ -19,15 +26,15 @@ cd t3-usage
 make build
 ```
 
-Move `T3Usage.app` to **Applications** and open it while T3 Code is running. On first launch,
-T3Usage mints a read-only (`orchestration:read`) local session token using `~/.t3/bin/t3` and caches
-it in `~/Library/Application Support/T3Usage/session.json`.
+For manual installs, move `T3Usage.app` to **Applications**. Open it while T3 Code is running. On
+first launch, T3Usage mints a read-only (`orchestration:read`) local session token using
+`~/.t3/bin/t3` and caches it in `~/Library/Application Support/T3Usage/session.json`.
 
-T3Usage is ad hoc signed and not notarized. If macOS blocks it after you move it to
-**Applications**, run this command in Terminal and open it again.
+T3Usage is ad hoc signed and not notarized. If macOS blocks it, remove the download quarantine and
+open it again:
 
 ```sh
-xattr -cr /Applications/T3Usage.app
+xattr -dr com.apple.quarantine /Applications/T3Usage.app
 ```
 
 ## How it works
@@ -51,3 +58,16 @@ make check
 ```
 
 `make check-fix` applies automatic fixes.
+
+### Releases
+
+From a clean `main` checkout with `cargo-edit` (`cargo set-version`) and Node.js installed:
+
+```sh
+make release-patch
+```
+
+Use `make release-minor` or `make release-major` for a larger bump. Pushing the tag triggers CI to
+publish the release ZIP and open a cask update PR in
+[`hu553in/homebrew-tap`](https://github.com/hu553in/homebrew-tap) (requires the `HOMEBREW_TAP_TOKEN`
+Actions secret with **Contents** and **Pull requests** read/write access on that repo).

@@ -127,6 +127,7 @@ function popoverSilhouettePath(
   ].join(' ');
 }
 
+// oxlint-disable-next-line max-lines-per-function -- SVG template composes the static frame
 function buildSvg(
   popoverPng: Buffer,
   menubarPng: Buffer

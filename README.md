@@ -1,5 +1,7 @@
 # T3Usage
 
+[![CI](https://github.com/hu553in/t3-usage/actions/workflows/ci.yml/badge.svg)](https://github.com/hu553in/t3-usage/actions/workflows/ci.yml)
+
 T3Usage is a macOS menu bar app that shows live usage limits from your local
 [T3 Code](https://t3.codes) server. Click the menu bar icon to open the limits popover, where you
 can refresh limits, toggle **Launch at Login** in settings (off by default), or quit the app.
@@ -12,7 +14,7 @@ can refresh limits, toggle **Launch at Login** in settings (off by default), or 
 
 Install on Apple Silicon (macOS 13 or later) with [Homebrew](https://brew.sh):
 
-```sh
+```bash
 brew install --cask hu553in/tap/t3-usage
 ```
 
@@ -21,7 +23,7 @@ Or download `T3Usage-macos-arm64.zip` from a
 with the Xcode Command Line Tools, [stable Rust](https://www.rust-lang.org/tools/install), and
 [cargo-about](https://github.com/EmbarkStudios/cargo-about):
 
-```sh
+```bash
 git clone https://github.com/hu553in/t3-usage.git
 cd t3-usage
 make build
@@ -34,7 +36,7 @@ first launch, T3Usage mints a read-only (`orchestration:read`) local session tok
 T3Usage is ad hoc signed and not notarized. If macOS blocks it, remove the download quarantine and
 open it again:
 
-```sh
+```bash
 xattr -dr com.apple.quarantine /Applications/T3Usage.app
 ```
 
@@ -51,20 +53,22 @@ xattr -dr com.apple.quarantine /Applications/T3Usage.app
 
 With Bun and Homebrew installed, run the following to set up the checks and Git hooks.
 
-```sh
+```bash
 rustup component add rustfmt clippy
-brew install cargo-audit cargo-about shfmt
-bunx lefthook install
+brew install cargo-audit cargo-about shfmt shellcheck lefthook actionlint cocogitto
+lefthook install
 make check
 ```
 
-`make check-fix` applies automatic fixes.
+Run `make check-fix` to apply supported fixes before the full check, or `make check-static`
+(`make check-static-fix`) for offline static checks. Run `make screenshots` on macOS to regenerate
+`assets/screenshots/popover.svg`.
 
 ### Releases
 
 From a clean `main` checkout with `cargo-edit` (`cargo set-version`) and Node.js installed:
 
-```sh
+```bash
 make release-patch
 ```
 

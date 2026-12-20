@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>T3Usage</string>
 	<key>CFBundleExecutable</key>
 	<string>T3Usage</string>
 	<key>CFBundleIconFile</key>
@@ -13,8 +15,6 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>T3Usage</string>
-	<key>CFBundleDisplayName</key>
 	<string>T3Usage</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>

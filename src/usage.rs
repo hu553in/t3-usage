@@ -857,7 +857,7 @@ fn run_disambiguation<T>(
                     })
                     .collect();
                 let distinct: HashSet<Option<String>> =
-                    candidates.iter().map(|c| c.map(&key_of)).collect();
+                    candidates.iter().map(|c| c.map(key_of)).collect();
                 if distinct.len() <= 1 {
                     continue;
                 }

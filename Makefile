@@ -56,6 +56,10 @@ check-fix: lint-fix
 build:
 	./build.sh
 
+.PHONY: screenshots
+screenshots:
+	bun scripts/screenshots.ts
+
 .PHONY: release-patch
 release-patch:
 	$(RELEASE_IT) patch
@@ -67,7 +71,3 @@ release-minor:
 .PHONY: release-major
 release-major:
 	$(RELEASE_IT) major
-
-.PHONY: screenshots
-screenshots:
-	bun scripts/screenshots.ts

@@ -215,7 +215,6 @@ async fn streams_limits_sends_ack_and_handles_refresh_over_websocket() {
 
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
-        #[allow(clippy::result_large_err)]
         let mut ws = accept_hdr_async(stream, move |req: &Request, resp: Response| {
             *seen_auth_srv.lock().unwrap() = req
                 .headers()

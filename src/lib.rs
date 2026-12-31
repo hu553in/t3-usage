@@ -1306,13 +1306,28 @@ pub fn run() {
 }
 
 #[cfg(feature = "screenshot")]
+pub const SCREENSHOT_SCALE: f64 = 2.0;
+
+#[cfg(feature = "screenshot")]
+pub struct CapturedPng {
+    pub width: f64,
+    pub height: f64,
+    pub base64: String,
+}
+
+#[cfg(feature = "screenshot")]
+pub struct DemoScreenshots {
+    pub popover: CapturedPng,
+    pub menubar: CapturedPng,
+}
+
+#[cfg(feature = "screenshot")]
 fn capture_view_png(
     mtm: MainThreadMarker,
     dark: &NSAppearance,
     view: &NSView,
     size: NSSize,
-    out_path: &std::path::Path,
-) -> Result<(), String> {
+) -> Result<CapturedPng, String> {
     let host_window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
             NSWindow::alloc(mtm),
@@ -1330,13 +1345,12 @@ fn capture_view_png(
     host_window.setContentView(Some(view));
     view.layoutSubtreeIfNeeded();
 
-    let scale = 2.0_f64;
     let rep = unsafe {
         NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
             NSBitmapImageRep::alloc(),
             std::ptr::null_mut(),
-            (size.width * scale).round() as isize,
-            (size.height * scale).round() as isize,
+            (size.width * SCREENSHOT_SCALE).round() as isize,
+            (size.height * SCREENSHOT_SCALE).round() as isize,
             8,
             4,
             true,
@@ -1354,16 +1368,17 @@ fn capture_view_png(
     let props = NSDictionary::<NSBitmapImageRepPropertyKey, AnyObject>::new();
     let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }
         .ok_or_else(|| "Could not encode screenshot PNG.".to_owned())?;
-
-    std::fs::write(out_path, png.to_vec())
-        .map_err(|err| format!("Could not write {}: {err}", out_path.display()))
+    Ok(CapturedPng {
+        width: rep.pixelsWide() as f64,
+        height: rep.pixelsHigh() as f64,
+        base64: png
+            .base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+            .to_string(),
+    })
 }
 
 #[cfg(feature = "screenshot")]
-pub fn render_demo_screenshots(
-    out_dir: &std::path::Path,
-    icon_path: &std::path::Path,
-) -> Result<(), String> {
+pub fn render_demo_screenshots(icon_path: &std::path::Path) -> Result<DemoScreenshots, String> {
     use usage::ServerConfigStreamEvent;
 
     let mtm = MainThreadMarker::new().expect("AppKit runs on the main thread");
@@ -1504,9 +1519,7 @@ pub fn render_demo_screenshots(
     // Enable the refresh button so it renders with active (non-dimmed) styling.
     ui.refresh_button.set_refreshing(true, false);
 
-    std::fs::create_dir_all(out_dir)
-        .map_err(|err| format!("Could not create {}: {err}", out_dir.display()))?;
-    capture_view_png(mtm, &dark, &root, size, &out_dir.join("popover.png"))?;
+    let popover = capture_view_png(mtm, &dark, &root, size)?;
 
     // Render matching macOS menu bar items (active pill + AppIcon + status symbols + clock).
     let bar_w = (size.width + 2.0 * 92.0).ceil();
@@ -1594,13 +1607,8 @@ pub fn render_demo_screenshots(
         }
     }
 
-    capture_view_png(
-        mtm,
-        &dark,
-        &bar,
-        NSSize::new(bar_w, bar_h),
-        &out_dir.join("menubar.png"),
-    )
+    let menubar = capture_view_png(mtm, &dark, &bar, NSSize::new(bar_w, bar_h))?;
+    Ok(DemoScreenshots { popover, menubar })
 }
 
 #[cfg(test)]

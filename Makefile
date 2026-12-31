@@ -7,7 +7,6 @@ RELEASE_IT := bunx --minimum-release-age 3d release-it
 .PHONY: lint
 lint:
 	bun fmt --check
-	bun lint --max-warnings 0 scripts/screenshots.ts
 	cargo fmt --all -- --check
 	cargo clippy --locked --all-targets -- -D warnings
 	cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -18,7 +17,6 @@ lint:
 
 .PHONY: lint-fix
 lint-fix:
-	bun lint --max-warnings 0 --fix scripts/screenshots.ts
 	bun fmt
 	cargo fmt --all
 	plutil -convert xml1 Info.plist
@@ -58,7 +56,18 @@ build:
 
 .PHONY: screenshots
 screenshots:
-	bun scripts/screenshots.ts
+	LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 cargo run --locked --quiet --example screenshot --features screenshot -- \
+		-AppleLanguages '(en)' \
+		-AppleLocale en_US \
+		-AppleTextDirection NO \
+		-NSForceRightToLeftWritingDirection NO \
+		-AppleFontSmoothing 1 \
+		-CGFontRenderingFontSmoothingDisabled NO \
+		-AppleShowScrollBars Automatic \
+		-AppleAccentColor 4 \
+		-increaseContrast NO \
+		-reduceTransparency NO \
+		-differentiateWithoutColor NO
 
 .PHONY: release-patch
 release-patch:

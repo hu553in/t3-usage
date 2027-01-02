@@ -39,16 +39,11 @@ const ICON_BUTTON_GAP: f64 = 2.0;
 const STATUS_BUTTON_GAP: f64 = 6.0;
 const DIALOG_BUTTON_MIN_WIDTH: f64 = 56.0;
 const SETTINGS_SPACING: f64 = 8.0;
-// `arrow.clockwise` sits lower and has a smaller ring at equal point sizes because its top arrow
-// barb counts toward glyph height. At 14pt (+1pt Y) its ring matches 12pt `gearshape` and `power`.
+// The arrowhead counts toward the symbol height, so the ring needs a larger point size.
 const REFRESH_ICON_SIZE: f64 = 14.0;
 const SETTINGS_ICON_SIZE: f64 = 12.0;
 const QUIT_ICON_SIZE: f64 = 12.0;
-const REFRESH_Y_OFFSET: f64 = 1.0;
-// Geometric center of the circular arc in 14pt `arrow.clockwise` inside a 22x22 borderless button
-// (bottom-up superlayer coords; keeps layer anchorPoint/position untouched by AppKit).
-const SPIN_PIVOT_X: f64 = 10.5;
-const SPIN_PIVOT_Y: f64 = 9.5;
+const SPIN_PIVOT: f64 = ICON_BUTTON_SIZE / 2.0;
 const SPIN_STEPS: usize = 36;
 const MIN_HEIGHT: f64 = 90.0;
 const MIN_CONTENT_HEIGHT: f64 = 36.0;
@@ -105,9 +100,8 @@ define_class!(
 impl IconButton {
     fn new(
         mtm: MainThreadMarker,
-        symbol: &NSString,
         label: &NSString,
-        point_size: f64,
+        icon: Option<&NSImage>,
         destructive: bool,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(IconButtonState {
@@ -124,9 +118,7 @@ impl IconButton {
         button.setImagePosition(NSCellImagePosition::ImageOnly);
         button.setToolTip(Some(label));
         button.setAccessibilityLabel(Some(label));
-        if let Some(icon) = symbol_icon(symbol, label, point_size) {
-            button.setImage(Some(&icon));
-        }
+        button.setImage(icon);
         button.setWantsLayer(true);
         button.update_tint();
 
@@ -209,9 +201,9 @@ fn spin_animation() -> Retained<CAKeyframeAnimation> {
     let frames: Vec<Retained<AnyObject>> = (0..=SPIN_STEPS)
         .map(|i| {
             let angle = -TAU * (i as f64) / (SPIN_STEPS as f64);
-            let t = CATransform3D::new_translation(SPIN_PIVOT_X, SPIN_PIVOT_Y, 0.0)
+            let t = CATransform3D::new_translation(SPIN_PIVOT, SPIN_PIVOT, 0.0)
                 .rotate(angle, 0.0, 0.0, 1.0)
-                .translate(-SPIN_PIVOT_X, -SPIN_PIVOT_Y, 0.0);
+                .translate(-SPIN_PIVOT, -SPIN_PIVOT, 0.0);
             let value = unsafe { NSValue::valueWithCATransform3D(t) };
             Retained::into_super(Retained::into_super(value))
         })
@@ -561,6 +553,34 @@ fn symbol_icon(symbol: &NSString, label: &NSString, point_size: f64) -> Option<R
     Some(icon)
 }
 
+fn centered_refresh_draw_rect(icon_size: NSSize, dst_rect: NSRect) -> NSRect {
+    let scale_x = dst_rect.size.width / ICON_BUTTON_SIZE;
+    let scale_y = dst_rect.size.height / ICON_BUTTON_SIZE;
+    // The 14pt `arrow.clockwise` ring sits 0.5pt left and 1.5pt below the symbol center.
+    rect(
+        dst_rect.origin.x + ((ICON_BUTTON_SIZE - icon_size.width) / 2.0 + 0.5) * scale_x,
+        dst_rect.origin.y + ((ICON_BUTTON_SIZE - icon_size.height) / 2.0 + 1.5) * scale_y,
+        icon_size.width * scale_x,
+        icon_size.height * scale_y,
+    )
+}
+
+fn centered_refresh_icon(icon: Retained<NSImage>) -> Retained<NSImage> {
+    // A button-sized template keeps AppKit from rounding the symbol frame at scale changes.
+    let size = icon.size();
+    let draw = block2::RcBlock::new(move |dst_rect: NSRect| {
+        icon.drawInRect(centered_refresh_draw_rect(size, dst_rect));
+        objc2::runtime::Bool::YES
+    });
+    let image = NSImage::imageWithSize_flipped_drawingHandler(
+        NSSize::new(ICON_BUTTON_SIZE, ICON_BUTTON_SIZE),
+        false,
+        &draw,
+    );
+    image.setTemplate(true);
+    image
+}
+
 fn make_scroll_view(mtm: MainThreadMarker, frame: NSRect) -> Retained<NSScrollView> {
     let scroll_view = NSScrollView::initWithFrame(NSScrollView::alloc(mtm), frame);
     scroll_view.setHasVerticalScroller(true);
@@ -865,39 +885,33 @@ impl Delegate {
         status_label.setSelectable(false);
         root.addSubview(&status_label);
 
-        let refresh_button = IconButton::new(
-            mtm,
+        let refresh_label = ns_string!("Refresh");
+        let refresh_icon = symbol_icon(
             ns_string!("arrow.clockwise"),
-            ns_string!("Refresh"),
+            refresh_label,
             REFRESH_ICON_SIZE,
-            false,
-        );
+        )
+        .map(centered_refresh_icon);
+        let refresh_button = IconButton::new(mtm, refresh_label, refresh_icon.as_deref(), false);
         unsafe {
             refresh_button.setTarget(Some(self));
             refresh_button.setAction(Some(sel!(refreshClicked:)));
         }
         root.addSubview(&refresh_button);
 
-        let settings_button = IconButton::new(
-            mtm,
-            ns_string!("gearshape"),
-            ns_string!("Settings"),
-            SETTINGS_ICON_SIZE,
-            false,
-        );
+        let settings_label = ns_string!("Settings");
+        let settings_icon =
+            symbol_icon(ns_string!("gearshape"), settings_label, SETTINGS_ICON_SIZE);
+        let settings_button = IconButton::new(mtm, settings_label, settings_icon.as_deref(), false);
         unsafe {
             settings_button.setTarget(Some(self));
             settings_button.setAction(Some(sel!(settingsClicked:)));
         }
         root.addSubview(&settings_button);
 
-        let quit_button = IconButton::new(
-            mtm,
-            ns_string!("power"),
-            ns_string!("Quit"),
-            QUIT_ICON_SIZE,
-            true,
-        );
+        let quit_label = ns_string!("Quit");
+        let quit_icon = symbol_icon(ns_string!("power"), quit_label, QUIT_ICON_SIZE);
+        let quit_button = IconButton::new(mtm, quit_label, quit_icon.as_deref(), true);
         unsafe {
             quit_button.setTarget(None);
             quit_button.setAction(Some(sel!(terminate:)));
@@ -1077,15 +1091,10 @@ impl Delegate {
                 .min(ICON_BUTTON_SIZE);
             let status_y = btn_y + (ICON_BUTTON_SIZE - status_h) / 2.0;
 
-            ui.popover.setContentSize(NSSize::new(popover_w, total_h));
             ui.status_label
                 .setFrame(rect(PAD, status_y, status_w, status_h));
-            ui.refresh_button.setFrame(rect(
-                refresh_x,
-                btn_y + REFRESH_Y_OFFSET,
-                ICON_BUTTON_SIZE,
-                ICON_BUTTON_SIZE,
-            ));
+            ui.refresh_button
+                .setFrame(rect(refresh_x, btn_y, ICON_BUTTON_SIZE, ICON_BUTTON_SIZE));
             ui.settings_button.setFrame(rect(
                 settings_x,
                 btn_y,
@@ -1160,6 +1169,7 @@ impl Delegate {
                 .setFrame(rect(cancel_x, PAD, cancel_w, btn_h));
             ui.settings_save_button
                 .setFrame(rect(save_x, PAD, save_w, btn_h));
+            ui.popover.setContentSize(NSSize::new(popover_w, total_h));
             return;
         }
 
@@ -1294,6 +1304,7 @@ impl Delegate {
         if let Some(origin) = prev_scroll {
             ui.document_view.scrollPoint(origin);
         }
+        ui.popover.setContentSize(NSSize::new(popover_w, total_h));
     }
 }
 

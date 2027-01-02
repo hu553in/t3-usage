@@ -3,6 +3,29 @@ use std::cell::Cell;
 use super::*;
 
 #[test]
+fn refresh_ring_is_centered_on_the_spin_axis() {
+    let icon = NSSize::new(15.0, 17.0);
+    let draw = centered_refresh_draw_rect(icon, rect(0.0, 0.0, 22.0, 22.0));
+
+    assert_eq!(draw, rect(4.0, 4.0, 15.0, 17.0));
+    let ring_center = NSPoint::new(draw.origin.x + 7.0, draw.origin.y + 7.0);
+    assert_eq!(ring_center, NSPoint::new(SPIN_PIVOT, SPIN_PIVOT));
+}
+
+#[test]
+fn refresh_draw_rect_tracks_the_destination_origin_and_scale() {
+    let icon = NSSize::new(15.0, 17.0);
+    assert_eq!(
+        centered_refresh_draw_rect(icon, rect(3.5, -2.0, 22.0, 22.0)),
+        rect(7.5, 2.0, 15.0, 17.0)
+    );
+    assert_eq!(
+        centered_refresh_draw_rect(icon, rect(3.5, -2.0, 44.0, 33.0)),
+        rect(11.5, 4.0, 30.0, 25.5)
+    );
+}
+
+#[test]
 fn launch_at_login_enables_and_disables() {
     let current = Cell::new(SMAppServiceStatus::NotRegistered);
     let status_reads = Cell::new(0);

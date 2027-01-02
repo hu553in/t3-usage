@@ -373,6 +373,7 @@ define_class!(
                 ui.quit_button.reset_hover();
                 self.render();
                 // Activating ensures NSPopoverBehavior::Transient dismisses on outside clicks.
+                // activate() requires macOS 14; the bundle also supports macOS 13 Ventura.
                 #[allow(deprecated)]
                 NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
                 ui.popover.showRelativeToRect_ofView_preferredEdge(

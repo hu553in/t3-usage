@@ -32,7 +32,7 @@ check-licenses:
 
 .PHONY: test
 test:
-	cargo test --locked
+	cargo llvm-cov --locked --summary-only --fail-under-lines 50
 
 .PHONY: check-static
 check-static: lint
